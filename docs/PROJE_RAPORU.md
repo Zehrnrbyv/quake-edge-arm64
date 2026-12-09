@@ -2,12 +2,12 @@
 
 ## Proje Künyesi
 - **Proje Adı:** `quake-edge-arm64` — Gömülü C ve ARM64 NEON / `SDOT` Assembly Tabanlı İki Aşamalı Deprem Erken Uyarı Prototipi
-- **GitHub Deposu:** https://github.com/Zehrnrbyv/quake-edge-arm64
-- **Öğrenci Adı Soyadı:** *(Adınızı Soyadınızı Yazınız)*
-- **Öğrenci Numarası:** *(Numaranızı Yazınız)*
-- **Ders / Dönem:** Mikroişlemciler / Bilgisayar Mimarisi — Güz Dönemi
+- **Öğrenci Adı Soyadı:** **Zehra Nur Bayav**
+- **Ders / Dönem:** Mikroişlemciler ve Bilgisayar Mimarisi — Güz Dönemi Projesi (*Term Project*)
 - **Hedef Mimari (ISA):** ARM64 (`AArch64` — `ARMv8.2-A + dotprod`)
 - **Çapraz Derleyici ve Emülatör:** `aarch64-linux-gnu-gcc` (`Ubuntu 24.04` Docker konteyneri içinde) + `qemu-aarch64 -cpu max`
+- **GitHub Deposu:** https://github.com/Zehrnrbyv/quake-edge-arm64
+- **Yazdırılabilir PDF Sürümü:** [`docs/PROJE_RAPORU.pdf`](PROJE_RAPORU.pdf)
 
 > **Not:** Bu çalışma eğitim ve araştırma amaçlı bir sistem mühendisliği prototipidir; sertifikalı bir can güvenliği uyarı sistemi değildir.
 
@@ -21,6 +21,17 @@ Bu projede ödev yönergesinde belirtilen **hibrit yazılım geliştirme yaklaş
 1. **Yüksek Seviyeli Dil (`C11`):** Dosya okuma, 3 eksenli (`Z, N, E`) akış yönetimi, dairesel halka tampon (*circular ring buffer*), IIR yüksek geçiren filtre, STA/LTA tetikleyicisi, Soft-AGC normalizasyonu ve katman akış kontrolü taşınabilirlik, okunabilirlik ve sürdürülebilirlik için C dilinde yazılmıştır.
 2. **İzole, Performans Kritik Modül (`ARM64 Assembly`):** `1D-CNN` sinir ağının çalışma süresinin **%95'inden fazlasını** tüketen `INT8` matris-vektör çarpımı (`GEMV + ReLU + Q20 sabit nokta yeniden kuantalama`) çekirdeği, [`asm/qe_kernels_neon.S`](../asm/qe_kernels_neon.S) dosyasında elle optimize edilmiş **ARM64 NEON** (`ARMv8.0`) ve donanıma özgü **ARMv8.2-A `SDOT`** (*Signed Dot-Product*) Assembly buyruklarıyla kodlanmıştır.
 3. **Neden `AArch64` ISA ve QEMU?** Geliştirme ortamı `x86_64` Windows olduğu için hedef mimari olarak modern gömülü sistemlerde (Cortex-A55/A76, Raspberry Pi, edge AI kartları) yaygın olan **ARM64 (`AArch64`)** seçilmiştir. Proje `aarch64-linux-gnu-gcc` ile gerçek anlamda **çapraz derlenip (cross-compilation)** `qemu-aarch64` emülatörü üzerinde çalıştırılarak test edilmiştir.
+
+### 1.1. Dönem Projesi Ödev Gereksinimleri Karşılama Tablosu
+
+| Ödev İsteri (`Term Project`) | Bu Projedeki Karşılığı |
+|---|---|
+| **Taşınabilir yüksek seviyeli dil** | `C11` (`src/main.c`, `src/qe_stalta.c`, `src/qe_cnn.c`, `src/qe_kernels_c.c`, `src/qe_io.c`) |
+| **İzole, performans kritik / donanıma özgü Assembly** | `ARM64` (`asm/qe_kernels_neon.S` — `ARMv8.2-A SDOT` ve `ARMv8.0 NEON` çekirdekleri; `asm/hello_add.S`) |
+| **Özgür ISA seçimi, çapraz derleme ve QEMU testi** | `x86_64` ana makineden `aarch64-linux-gnu-gcc` ile çapraz derleme + `qemu-aarch64 -cpu max` doğrulaması |
+| **Kısa açıklama ve akış şemaları (Flow Charts)** | Bölüm 1 ve Bölüm 2 (iki aşamalı sistem akışı + `SDOT` çekirdeği iç döngü şeması) |
+| **Yüksek seviyeli ve Assembly kaynak kodları** | Bölüm 4 ve yazdırılabilir PDF rapor eki ([`PROJE_RAPORU.pdf`](PROJE_RAPORU.pdf)) |
+| **Derleme betikleri** | Bölüm 5 (`docker/Dockerfile`, `Makefile`, `scripts/dev.ps1`, `scripts/dev.sh`) |
 
 ---
 
@@ -158,14 +169,97 @@ WORKDIR /work
 ```
 
 ### 5.2. `Makefile`
-- Hedef derleyici: `aarch64-linux-gnu-gcc`
-- Bayraklar: `-O2 -Wall -Wextra -std=c11 -march=armv8.2-a+dotprod -Iinclude -D_DEFAULT_SOURCE -static -lm`
-- Emülatör: `qemu-aarch64 -cpu max`
-- Hedefler: `make all`, `make run-hello`, `make test`, `make bench`, `make demo`
+```makefile
+# quake-edge build system
+# Cross-compiles hybrid C + ARM64 NEON/SDOT assembly for AArch64 and runs under QEMU.
+
+ifeq ($(origin CC),default)
+CC := aarch64-linux-gnu-gcc
+endif
+QEMU       ?= qemu-aarch64
+QEMU_FLAGS ?= -cpu max
+CFLAGS     ?= -O2 -Wall -Wextra -std=c11 -march=armv8.2-a+dotprod
+CFLAGS     += -Iinclude -D_DEFAULT_SOURCE
+LDFLAGS    ?= -static
+LDLIBS     := -lm
+
+BUILD    := build
+ASM_SRCS := asm/qe_kernels_neon.S
+CNN_SRCS := src/qe_cnn.c src/qe_kernels_c.c $(ASM_SRCS)
+APP_SRCS := src/main.c src/qe_io.c src/qe_stalta.c $(CNN_SRCS)
+REC      ?= data/khmn.qew
+
+.PHONY: all test bench demo hello run-hello run clean
+
+all: $(BUILD)/quake-edge $(BUILD)/test_cnn $(BUILD)/bench_kernels
+
+$(BUILD)/quake-edge: $(APP_SRCS) $(wildcard include/*.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(BUILD)/test_cnn: tests/test_cnn.c $(CNN_SRCS) $(wildcard include/*.h) tests/golden_cnn.h | $(BUILD)
+	$(CC) $(CFLAGS) tests/test_cnn.c $(CNN_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(BUILD)/bench_kernels: benchmarks/bench_kernels.c $(CNN_SRCS) $(wildcard include/*.h) tests/golden_cnn.h | $(BUILD)
+	$(CC) $(CFLAGS) benchmarks/bench_kernels.c $(CNN_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+test: $(BUILD)/test_cnn
+	$(QEMU) $(QEMU_FLAGS) $<
+
+bench: $(BUILD)/bench_kernels
+	$(QEMU) $(QEMU_FLAGS) $<
+
+run: $(BUILD)/quake-edge
+	$(QEMU) $(QEMU_FLAGS) $< $(REC) $(BUILD)/ratios.f32
+
+demo: $(BUILD)/quake-edge
+	$(QEMU) $(QEMU_FLAGS) $< data/khmn.qew
+	$(QEMU) $(QEMU_FLAGS) $< data/kmrs.qew
+	$(QEMU) $(QEMU_FLAGS) $< data/krts.qew
+	$(QEMU) $(QEMU_FLAGS) $< data/false_alarms.qew
+
+$(BUILD)/hello: tests/hello.c asm/hello_add.S | $(BUILD)
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+hello: $(BUILD)/hello
+
+run-hello: $(BUILD)/hello
+	$(QEMU) $(QEMU_FLAGS) $<
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+clean:
+	rm -rf $(BUILD)
+```
 
 ### 5.3. Windows & Linux/macOS Çalıştırma Betikleri
-- Windows için [`scripts/dev.ps1`](../scripts/dev.ps1): `.\scripts\dev.ps1 test bench demo` komutuyla konteyneri otomatik kurup `make` hedeflerini çalıştırır.
-- Linux/macOS için [`scripts/dev.sh`](../scripts/dev.sh): `./scripts/dev.sh test bench demo`.
+
+**Windows (`scripts/dev.ps1`):**
+```powershell
+param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Target = @("all"))
+
+$root = Split-Path -Parent $PSScriptRoot
+$image = "quake-edge-dev"
+
+docker image inspect $image *> $null
+if ($LASTEXITCODE -ne 0) {
+    docker build -t $image (Join-Path $root "docker")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+docker run --rm -v "${root}:/work" $image make @Target
+exit $LASTEXITCODE
+```
+
+**Linux / macOS (`scripts/dev.sh`):**
+```sh
+#!/usr/bin/env sh
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE=quake-edge-dev
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -t "$IMAGE" "$ROOT/docker"
+docker run --rm -v "$ROOT:/work" "$IMAGE" make "${@:-all}"
+```
 
 ---
 
@@ -213,4 +307,4 @@ Kandilli (KOERI) ve USGS kataloglarından 2019–2024 arası **50 adet M≥4.4 T
 
 ## 7. Sonuç
 
-Bu dönemde `quake-edge` projesi ile taşınabilir yüksek seviyeli **C11** kodu ve donanıma özgü **ARM64 NEON / `SDOT` Assembly** çekirdekleri tek bir gömülü sistemde birleştirilmiş; çapraz derleme, QEMU doğrulaması, sıfır dinamik bellekli `8.4 KB` yapay zekâ çıkarımı ve gerçek 6 Şubat 2023 sismik verileri üzerinde uçtan uca test edilmiştir.
+Bu dönemde **Zehra Nur Bayav** tarafından `quake-edge-arm64` projesi kapsamında taşınabilir yüksek seviyeli **C11** kodu ve donanıma özgü **ARM64 NEON / `SDOT` Assembly** çekirdekleri tek bir gömülü sistemde birleştirilmiş; çapraz derleme, QEMU doğrulaması, sıfır dinamik bellekli `8.4 KB` yapay zekâ çıkarımı ve gerçek 6 Şubat 2023 sismik verileri üzerinde uçtan uca test edilmiştir. Tüm kaynak kodlar, akış şemaları ve derleme betikleri [`docs/PROJE_RAPORU.pdf`](PROJE_RAPORU.pdf) dosyasında bir arada sunulmuştur.

@@ -151,7 +151,8 @@ quake-edge-arm64/
 ├── docker/Dockerfile           # Ubuntu 24.04 + aarch64 cross-gcc + qemu-user
 ├── docs/
 │   ├── img/                    # Generated waveform, eval & benchmark plots
-│   └── PROJE_RAPORU.md         # Full Turkish academic term project report
+│   ├── PROJE_RAPORU.md         # Full Turkish academic term project report
+│   └── PROJE_RAPORU.pdf        # Printable Turkish term project report (with source appendix)
 ├── include/                    # C headers + quantized qe_weights.h (8.4 KB)
 ├── scripts/                    # Cross-platform Docker make wrappers (dev.ps1/sh)
 ├── src/                        # Portable C11 engine (STA/LTA, CNN, Soft-AGC, CLI)
@@ -161,7 +162,10 @@ quake-edge-arm64/
 └── LICENSE                     # MIT
 ```
 
-## Documentation & License
+## Author, Academic Context & License
 
-- **Turkish Term Project Report (Akış Şemaları & Ders Raporu):** [docs/PROJE_RAPORU.md](docs/PROJE_RAPORU.md)
+- **Author:** **Zehra Nur Bayav**
+- **Academic Context:** Developed as the **Microprocessors & Computer Architecture Fall Term Project** (`quake-edge-arm64`), demonstrating a hybrid high-level (`C11`) + isolated performance-critical & hardware-specific (`ARM64 NEON / SDOT Assembly`) design, `AArch64` cross-compilation, and `QEMU` emulation.
+- **Turkish Term Project Report (Markdown):** [docs/PROJE_RAPORU.md](docs/PROJE_RAPORU.md)
+- **Printable PDF Report (Full Flowcharts & Source Appendix):** [docs/PROJE_RAPORU.pdf](docs/PROJE_RAPORU.pdf)
 - **License:** [MIT License](LICENSE)
