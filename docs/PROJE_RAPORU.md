@@ -1,7 +1,8 @@
 # Mikroişlemciler ve Bilgisayar Mimarisi — Dönem Projesi Raporu
 
 ## Proje Künyesi
-- **Proje Adı:** `quake-edge` — Gömülü C ve ARM64 NEON / `SDOT` Assembly Tabanlı İki Aşamalı Deprem Erken Uyarı Prototipi
+- **Proje Adı:** `quake-edge-arm64` — Gömülü C ve ARM64 NEON / `SDOT` Assembly Tabanlı İki Aşamalı Deprem Erken Uyarı Prototipi
+- **GitHub Deposu:** https://github.com/Zehrnrbyv/quake-edge-arm64
 - **Öğrenci Adı Soyadı:** *(Adınızı Soyadınızı Yazınız)*
 - **Öğrenci Numarası:** *(Numaranızı Yazınız)*
 - **Ders / Dönem:** Mikroişlemciler / Bilgisayar Mimarisi — Güz Dönemi

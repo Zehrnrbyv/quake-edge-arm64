@@ -1,4 +1,6 @@
-# quake-edge
+# quake-edge-arm64
+
+[![AArch64 Cross-Compile & QEMU CI](https://github.com/Zehrnrbyv/quake-edge-arm64/actions/workflows/ci.yml/badge.svg)](https://github.com/Zehrnrbyv/quake-edge-arm64/actions/workflows/ci.yml)
 
 **Zero-dependency embedded earthquake early-warning prototype in C11 + hand-tuned ARM64 NEON / `SDOT` Assembly, cross-compiled and validated on real February 6, 2023 Türkiye recordings under QEMU.**
 
@@ -137,7 +139,7 @@ python tools/train_cnn.py       # Trains PyTorch 1D-CNN & exports include/qe_wei
 ## Repository Structure
 
 ```text
-quake-edge/
+quake-edge-arm64/
 ├── asm/
 │   ├── hello_add.S             # Minimal AAPCS64 toolchain smoke test
 │   └── qe_kernels_neon.S       # Hand-tuned ARMv8.0 NEON & ARMv8.2 SDOT kernels
