@@ -1,0 +1,37 @@
+name: AArch64 Cross-Compile & QEMU CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  aarch64-qemu:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 cross-toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user make
+
+      - name: Cross-compile and run ARM64 tests, benchmark & demo in QEMU
+        env:
+          QEMU_LD_PREFIX: /usr/aarch64-linux-gnu
+        run: |
+          make all
+          make run-hello
+          make test
+          make bench
+          make demo
+
+      - name: Verify portable host C11 build
+        run: |
+          gcc -O2 -Wall -Wextra -std=c11 -Iinclude \
+            tests/test_cnn.c src/qe_cnn.c src/qe_kernels_c.c \
+            -o build/test_cnn_host -lm
+          ./build/test_cnn_host
