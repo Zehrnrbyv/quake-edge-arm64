@@ -67,6 +67,59 @@ static double bench_kernel_isolated(qe_qgemv_relu_fn fn, int c_out, int d_len, i
     return elapsed / (double)iters;
 }
 
+static double bench_kernel_layer(qe_qgemv_relu_fn fn, int c_out, int d_len,
+                                 int calls_per_infer, int infers)
+{
+    int8_t  patch[160]      __attribute__((aligned(16)));
+    int8_t  weights[32*160] __attribute__((aligned(16)));
+    int32_t bias[32]        __attribute__((aligned(16)));
+    int8_t  out[32]         __attribute__((aligned(16)));
+
+    memset(patch, 37, sizeof(patch));
+    memset(weights, -19, sizeof(weights));
+    memset(bias, 0, sizeof(bias));
+
+    for (int i = 0; i < 200; i++)
+        fn(patch, weights, bias, out, c_out, d_len, QE_CONV3_MULT);
+
+    volatile int8_t sink = 0;
+    double t0 = now_us();
+    for (int it = 0; it < infers; it++) {
+        for (int c = 0; c < calls_per_infer; c++) {
+            fn(patch, weights, bias, out, c_out, d_len, QE_CONV3_MULT);
+            sink ^= out[0];
+        }
+    }
+    double elapsed = now_us() - t0;
+    (void)sink;
+    return elapsed / (double)infers;
+}
+
+static void bench_hotspot_profile(double total_opt_c_us, int infers)
+{
+    double t_c1 = bench_kernel_layer(qe_qgemv_relu_i8_opt_c, 16,  32, 128, infers);
+    double t_c2 = bench_kernel_layer(qe_qgemv_relu_i8_opt_c, 32,  80,  64, infers);
+    double t_c3 = bench_kernel_layer(qe_qgemv_relu_i8_opt_c, 32, 160,  32, infers);
+    double t_gemv = t_c1 + t_c2 + t_c3;
+    double t_other = total_opt_c_us - t_gemv;
+    if (t_other < 0.0)
+        t_other = 0.0;
+    double denom = (t_gemv > total_opt_c_us) ? t_gemv : total_opt_c_us;
+
+    printf("\nHotspot Profiling Breakdown (GCC -O2 C Baseline, N=%d infers)\n", infers);
+    printf("--------------------------------------------------------------------------------\n");
+    printf("%-38s | %9s | %7s\n", "Stage / Kernel", "us / infer", "Share");
+    printf("--------------------------------------------------------------------------------\n");
+    printf("%-38s | %9.2f | %6.1f%%\n", "Conv1 GEMV+ReLU+Q20 (128 x 16x32)",  t_c1,    100.0 * t_c1 / denom);
+    printf("%-38s | %9.2f | %6.1f%%\n", "Conv2 GEMV+ReLU+Q20 ( 64 x 32x80)",  t_c2,    100.0 * t_c2 / denom);
+    printf("%-38s | %9.2f | %6.1f%%\n", "Conv3 GEMV+ReLU+Q20 ( 32 x 32x160)", t_c3,    100.0 * t_c3 / denom);
+    printf("--------------------------------------------------------------------------------\n");
+    printf("%-38s | %9.2f | %6.1f%%\n", "Total GEMV+ReLU+Q20 Hot Kernel",      t_gemv,  100.0 * t_gemv / denom);
+    printf("%-38s | %9.2f | %6.1f%%\n", "Other (Pad/Memcpy/Pool/GAP/Dense)",   t_other, 100.0 * t_other / denom);
+    printf("CSV_PROFILE,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n",
+           t_c1, t_c2, t_c3, t_gemv, t_other, denom);
+}
+
 int main(void)
 {
     int8_t x_q[QE_CNN_WIN][QE_CNN_CH] __attribute__((aligned(16)));
@@ -136,5 +189,7 @@ int main(void)
         printf("CSV_CNN,%.2f,%.2f,%.2f,%.2f\n", times_us[0], times_us[1], times_us[2], times_us[3]);
         printf("CSV_KERNEL,%.4f,%.4f,%.4f,%.4f\n", k_us[0], k_us[1], k_us[2], k_us[3]);
     }
+    bench_hotspot_profile(times_us[1], cnn_iters);
+    printf("================================================================================\n");
     return 0;
 }

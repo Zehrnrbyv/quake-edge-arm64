@@ -41,7 +41,7 @@ flowchart LR
 
 ## Architecture & Hand-Tuned ARM64 Assembly
 
-The 3-layer NHWC `1D-CNN` (`393,280` INT8 MACs per window) spends >95% of its runtime inside quantized `GEMV + ReLU + Q20 Requantization`. That hot kernel is isolated in [`asm/qe_kernels_neon.S`](asm/qe_kernels_neon.S):
+The 3-layer NHWC `1D-CNN` (`393,280` INT8 MACs per window) spends **96.4%** of its measured `GCC -O2 C` runtime (`830.39 us` of `861.69 us`) inside quantized `GEMV + ReLU + Q20 Requantization`. That hot kernel is isolated in [`asm/qe_kernels_neon.S`](asm/qe_kernels_neon.S):
 
 - **`qe_qgemv_relu_i8_sdot_asm` (ARMv8.2-A `SDOT`):**
   - **4-Output-Channel Register Tiling:** Loads 32 bytes of input (`ldp q0, q1, [x9], #32`) once and computes `128` INT8 MACs per inner-loop iteration across 4 output channels (`v16..v19`).
@@ -85,12 +85,12 @@ On unseen Turkish earthquakes (`80` event-isolated test windows):
 
 | Backend | Full CNN (`393,280` MACs, N=1500) | Throughput | Conv3 Kernel (`32×160`, N=80000) | Speedup vs Scalar | Bit-Exact |
 |---|---:|---:|---:|---:|:---:|
-| **Scalar C** (`-O2 -fno-tree-vectorize`) | `932.8 us` | `843.2 MOPS` | `11.41 us/call` | `1.00x` | ✅ |
-| **GCC `-O2` C** (auto-vectorized) | `934.8 us` | `841.4 MOPS` | `11.65 us/call` | `1.00x` *(0.98x kernel)* | ✅ |
-| **ARMv8.0 NEON ASM** (`smull+sadalp`) | `659.2 us` | `1193.3 MOPS` | `8.10 us/call` | **`1.42x`** (`1.41x` kernel) | ✅ |
-| **ARMv8.2 `SDOT` ASM** (4-row tiled) | **`318.9 us`** | **`2466.1 MOPS`** | **`3.58 us/call`** | **`2.92x`** (**`3.19x` kernel**) | ✅ |
+| **Scalar C** (`-O2 -fno-tree-vectorize`) | `864.1 us` | `910.3 MOPS` | `10.91 us/call` | `1.00x` | ✅ |
+| **GCC `-O2` C** (auto-vectorized) | `861.7 us` | `912.8 MOPS` | `10.80 us/call` | `1.00x` *(1.01x kernel)* | ✅ |
+| **ARMv8.0 NEON ASM** (`smull+sadalp`) | `607.8 us` | `1294.0 MOPS` | `7.68 us/call` | **`1.42x`** (`1.42x` kernel) | ✅ |
+| **ARMv8.2 `SDOT` ASM** (4-row tiled) | **`305.0 us`** | **`2579.3 MOPS`** | **`3.42 us/call`** | **`2.83x`** (**`3.19x` kernel**) | ✅ |
 
-GCC `-O2` auto-vectorization failed to vectorize the INT8 dot-product + 64-bit Q20 rounding loop (`934.8 us`), whereas hand-tuned `SDOT` assembly achieves **2.93×** full-network speedup and **3.25×** isolated kernel speedup over GCC `-O2`.
+GCC `-O2` auto-vectorization failed to vectorize the INT8 dot-product + 64-bit Q20 rounding loop (`861.7 us`), whereas hand-tuned `SDOT` assembly achieves **2.83×** full-network speedup and **3.16×** isolated kernel speedup over GCC `-O2`.
 
 > [!NOTE]
 > Latency numbers above are measured under **QEMU user-mode (`qemu-aarch64 -cpu max`) TCG JIT emulation**, which reflects instruction-count reduction; real ARMv8.2-A hardware pipelines (e.g., Cortex-A55/A76 or Apple Silicon) also exploit full hardware SIMD execution width.

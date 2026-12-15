@@ -180,6 +180,10 @@ def build_html() -> str:
     appendix = "\n".join([
         code_section("asm/hello_add.S", "AAPCS64 C -> ARM64 Assembly Smoke Testi"),
         code_section("asm/qe_kernels_neon.S", "ARMv8.2 SDOT & ARMv8.0 NEON SIMD Çekirdekleri"),
+        code_section("include/qe_io.h", "QEW1 Kayıt Veri Yapısı ve Okuyucu Arayüzü (C Header)"),
+        code_section("include/qe_stalta.h", "STA/LTA Tetikleyici Yapısı ve Fonksiyon Bildirimi (C Header)"),
+        code_section("include/qe_kernels.h", "C ve ARM64 Assembly Çekirdek Arayüzleri (C Header)"),
+        code_section("include/qe_cnn.h", "INT8 1D-CNN Sabitleri, Backend Seçimi ve Arayüz (C Header)"),
         code_section("src/main.c", "Ana Program: İki Aşamalı Sensör Akış Motoru (C11)"),
         code_section("src/qe_stalta.c", "1. Aşama: IIR Yüksek Geçiren Filtre + STA/LTA Tetikleyicisi (C11)"),
         code_section("src/qe_cnn.c", "2. Aşama: Soft-AGC + Sıfır Malloc INT8 1D-CNN Motoru (C11)"),
@@ -356,6 +360,7 @@ def build_html() -> str:
   </div>
   <table class="meta-grid">
     <tr><td>Öğrenci Adı Soyadı</td><td><b>Zehra Nur Bayav</b></td></tr>
+    <tr><td>Öğrenci Numarası</td><td><b>434389</b></td></tr>
     <tr><td>Ders ve Dönem</td><td>Mikroişlemciler ve Bilgisayar Mimarisi — Güz Dönemi Projesi (<i>Term Project</i>)</td></tr>
     <tr><td>Hedef Mimari (ISA)</td><td>ARM64 (<code>AArch64</code> — <code>ARMv8.2-A + dotprod</code>)</td></tr>
     <tr><td>Çapraz Derleme ve Emülatör</td><td><code>aarch64-linux-gnu-gcc</code> (Ubuntu 24.04 Docker) + <code>qemu-aarch64 -cpu max</code></td></tr>
@@ -372,7 +377,7 @@ def build_html() -> str:
   Depremlerde hızlı ancak zayıf <b>P (Birincil) dalgası</b>, yıkıcı <b>S (İkincil) ve yüzey dalgalarından</b> saniyeler önce ulaşır. Mikrodenetleyici tabanlı ucuz bir ivmeölçer üzerinde çalışan klasik enerji tetikleyicileri (<b>STA/LTA</b>) P dalgasını hızla yakalar; ancak kapı çarpması, ayak sesi veya kamyon geçişi gibi ani titreşimlerde sıkça yanlış alarm üretir.
 </p>
 <p>
-  Dönem ödevi yönergesine uygun olarak <b>hibrit yazılım yaklaşımı</b> uygulanmıştır: sensör okuma, IIR yüksek geçiren filtre, STA/LTA tetikleyicisi, halka tampon yönetimi, Soft-AGC normalizasyonu ve sinir ağı katman akışı taşınabilirlik ve okunabilirlik için <b>C11</b> ile; yapay zekâ çıkarım süresinin %95'inden fazlasını tüketen <code>INT8</code> matris-vektör çarpımı + ReLU + sabit nokta yeniden kuantalama çekirdeği ise izole edilmiş <b>ARM64 NEON / SDOT Assembly</b> modülü ile yazılmıştır. Ana geliştirme ortamı <code>x86_64</code> Windows olduğundan, gerçek <b>çapraz derleme (cross-compilation)</b> deneyimi için hedef ISA olarak <b>ARM64 (AArch64)</b> seçilmiş ve çıktılar <b>QEMU</b> üzerinde doğrulanmıştır.
+  Dönem ödevi yönergesine uygun olarak <b>hibrit yazılım yaklaşımı</b> uygulanmıştır: sensör okuma, IIR yüksek geçiren filtre, STA/LTA tetikleyicisi, halka tampon yönetimi, Soft-AGC normalizasyonu ve sinir ağı katman akışı taşınabilirlik ve okunabilirlik için <b>C11</b> ile; <code>GCC -O2 C</code> profillemesinde çıkarım süresinin <b>%96.4</b>'ünü (<code>830.39 us / 861.69 us</code>) tükettiği ölçülen <code>INT8</code> matris-vektör çarpımı + ReLU + sabit nokta yeniden kuantalama çekirdeği ise izole edilmiş <b>ARM64 NEON / SDOT Assembly</b> modülü ile yazılmıştır. Ana geliştirme ortamı <code>x86_64</code> Windows olduğundan, gerçek <b>çapraz derleme (cross-compilation)</b> deneyimi için hedef ISA olarak <b>ARM64 (AArch64)</b> seçilmiş ve çıktılar <b>QEMU</b> üzerinde doğrulanmıştır.
 </p>
 
 <table class="data">
@@ -433,18 +438,31 @@ def build_html() -> str:
   <div><img src="{img_krts}" alt="KRTS"><div class="cap">Şekil 2b: Adana / Karataş (163.1 km) — Geniş uyarı penceresi.</div></div>
 </div>
 
-<h3>4.3. C vs ARM64 Assembly Hız Karşılaştırması (<code>qemu-aarch64 -cpu max</code>)</h3>
+<h3>4.3. Darboğaz Profilleme ve C vs Assembly Hız Karşılaştırması (<code>qemu-aarch64 -cpu max</code>)</h3>
+<p>
+  Ödev yaklaşımına uygun olarak önce yüksek seviyeli <code>GCC -O2 C</code> sürümü üzerinde katman bazlı süre profillemesi (<code>N=1500</code>) yapılmış ve toplam çıkarım süresinin <b>%96.4'ünün</b> tek bir çekirdekte toplandığı ölçülerek Assembly optimizasyonu bu çekirdeğe odaklanmıştır:
+</p>
+<table class="data">
+  <thead><tr><th>Profilleme Aşaması (<code>GCC -O2 C</code> Baseline, N=1500)</th><th class="num">Süre (us / çıkarım)</th><th class="num">Pay (%)</th></tr></thead>
+  <tbody>
+    <tr><td><code>Conv1 GEMV+ReLU+Q20</code> (<code>128 × 16×32</code>)</td><td class="num">141.18 us</td><td class="num">16.4%</td></tr>
+    <tr><td><code>Conv2 GEMV+ReLU+Q20</code> (<code>64 × 32×80</code>)</td><td class="num">344.71 us</td><td class="num">40.0%</td></tr>
+    <tr><td><code>Conv3 GEMV+ReLU+Q20</code> (<code>32 × 32×160</code>)</td><td class="num">344.50 us</td><td class="num">40.0%</td></tr>
+    <tr><td><b>Toplam <code>GEMV+ReLU+Q20</code> Çekirdeği (Assembly Hedefi)</b></td><td class="num"><b>830.39 us</b></td><td class="num"><b>96.4%</b></td></tr>
+    <tr><td>Diğer (Padding / Memcpy / MaxPool / GAP / Dense)</td><td class="num">31.31 us</td><td class="num">3.6%</td></tr>
+  </tbody>
+</table>
 <table class="data">
   <thead><tr><th>Backend</th><th class="num">Tam CNN (393K MAC, N=1500)</th><th class="num">Throughput</th><th class="num">Conv3 (32×160, N=80000)</th><th class="num">Hızlanma</th><th>Bit-Exact</th></tr></thead>
   <tbody>
-    <tr><td>Scalar C (<code>-O2 -fno-tree-vectorize</code>)</td><td class="num">932.8 us</td><td class="num">843.2 MOPS</td><td class="num">11.41 us/call</td><td class="num">1.00x</td><td>Evet (0 fark)</td></tr>
-    <tr><td>GCC <code>-O2</code> C (otomatik vektörleştirme)</td><td class="num">934.8 us</td><td class="num">841.4 MOPS</td><td class="num">11.65 us/call</td><td class="num">1.00x (0.98x çek.)</td><td>Evet (0 fark)</td></tr>
-    <tr><td>ARMv8.0 NEON ASM (<code>smull+sadalp</code>)</td><td class="num">659.2 us</td><td class="num">1193.3 MOPS</td><td class="num">8.10 us/call</td><td class="num"><b>1.42x</b> (1.41x çek.)</td><td>Evet (0 fark)</td></tr>
-    <tr><td><b>ARMv8.2 SDOT ASM (4-satır tiled)</b></td><td class="num"><b>318.9 us</b></td><td class="num"><b>2466.1 MOPS</b></td><td class="num"><b>3.58 us/call</b></td><td class="num"><b>2.92x (3.19x çek.)</b></td><td><b>Evet (0 fark)</b></td></tr>
+    <tr><td>Scalar C (<code>-O2 -fno-tree-vectorize</code>)</td><td class="num">864.1 us</td><td class="num">910.3 MOPS</td><td class="num">10.91 us/call</td><td class="num">1.00x</td><td>Evet (0 fark)</td></tr>
+    <tr><td>GCC <code>-O2</code> C (otomatik vektörleştirme)</td><td class="num">861.7 us</td><td class="num">912.8 MOPS</td><td class="num">10.80 us/call</td><td class="num">1.00x (1.01x çek.)</td><td>Evet (0 fark)</td></tr>
+    <tr><td>ARMv8.0 NEON ASM (<code>smull+sadalp</code>)</td><td class="num">607.8 us</td><td class="num">1294.0 MOPS</td><td class="num">7.68 us/call</td><td class="num"><b>1.42x</b> (1.42x çek.)</td><td>Evet (0 fark)</td></tr>
+    <tr><td><b>ARMv8.2 SDOT ASM (4-satır tiled)</b></td><td class="num"><b>305.0 us</b></td><td class="num"><b>2579.3 MOPS</b></td><td class="num"><b>3.42 us/call</b></td><td class="num"><b>2.83x (3.19x çek.)</b></td><td><b>Evet (0 fark)</b></td></tr>
   </tbody>
 </table>
 <p>
-  GCC <code>-O2</code> otomatik vektörleştiricisi 64-bit Q20 yuvarlamalı iç çarpım döngüsünü vektörleştiremediği için skaler C ile aynı sürede (<code>934.8 us</code>) kalırken, elle yazılmış <code>SDOT</code> Assembly çekirdeği tam ağda <b>2.93×</b>, izole <code>Conv3</code> çekirdeğinde <b>3.25×</b> hızlanma sağlamıştır. <i>(Not: Ölçümler QEMU TCG emülasyonu altında alınmıştır ve buyruk sayısı azalmasını yansıtır; gerçek ARMv8.2 donanımında paralel SIMD boru hatlarıyla kazanç daha da yüksektir.)</i>
+  GCC <code>-O2</code> otomatik vektörleştiricisi 64-bit Q20 yuvarlamalı iç çarpım döngüsünü vektörleştiremediği için skaler C ile neredeyse aynı sürede (<code>861.7 us</code>) kalırken, elle yazılmış <code>SDOT</code> Assembly çekirdeği tam ağda <b>2.83×</b>, izole <code>Conv3</code> çekirdeğinde <b>3.16×</b> (skaler C'ye göre <b>3.19×</b>) hızlanma sağlamıştır. <i>(Not: Ölçümler QEMU TCG emülasyonu altında alınmıştır ve buyruk sayısı azalmasını yansıtır; gerçek ARMv8.2 donanımında paralel SIMD boru hatlarıyla kazanç daha da yüksektir.)</i>
 </p>
 <div class="fig-box">
   <img src="{img_bench}" alt="Benchmark Chart">
@@ -453,7 +471,7 @@ def build_html() -> str:
 
 <div class="page-break"></div>
 <h2>Ek: Kaynak Kodlar ve Derleme Betikleri</h2>
-<p>Ödev yönergesi gereğince yüksek seviyeli C kaynak kodları, ARM64 Assembly modülleri, Makefile ve çapraz derleme/QEMU betikleri aşağıda tam metin olarak sunulmuştur (<code>include/qe_weights.h</code> 8,584 baytlık sayısal model tablosu olduğundan depo içinde yer almaktadır).</p>
+<p>Ödev yönergesi gereğince yüksek seviyeli C kaynak kodları (<code>.h</code> başlıkları ve <code>.c</code> modülleri), ARM64 Assembly modülleri, Makefile ve çapraz derleme/QEMU betikleri aşağıda tam metin olarak sunulmuştur (<code>include/qe_weights.h</code> 8,584 baytlık sayısal model tablosu olduğundan depo içinde yer almaktadır).</p>
 {appendix}
 
 </body>

@@ -3,6 +3,7 @@
 ## Proje Künyesi
 - **Proje Adı:** `quake-edge-arm64` — Gömülü C ve ARM64 NEON / `SDOT` Assembly Tabanlı İki Aşamalı Deprem Erken Uyarı Prototipi
 - **Öğrenci Adı Soyadı:** **Zehra Nur Bayav**
+- **Öğrenci Numarası:** **434389**
 - **Ders / Dönem:** Mikroişlemciler ve Bilgisayar Mimarisi — Güz Dönemi Projesi (*Term Project*)
 - **Hedef Mimari (ISA):** ARM64 (`AArch64` — `ARMv8.2-A + dotprod`)
 - **Çapraz Derleyici ve Emülatör:** `aarch64-linux-gnu-gcc` (`Ubuntu 24.04` Docker konteyneri içinde) + `qemu-aarch64 -cpu max`
@@ -19,7 +20,7 @@ Deprem anında yer kabuğunda iki temel dalga yayılır: hızlı ancak zayıf **
 
 Bu projede ödev yönergesinde belirtilen **hibrit yazılım geliştirme yaklaşımı** gerçekçi bir gömülü problem üzerinde uygulanmıştır:
 1. **Yüksek Seviyeli Dil (`C11`):** Dosya okuma, 3 eksenli (`Z, N, E`) akış yönetimi, dairesel halka tampon (*circular ring buffer*), IIR yüksek geçiren filtre, STA/LTA tetikleyicisi, Soft-AGC normalizasyonu ve katman akış kontrolü taşınabilirlik, okunabilirlik ve sürdürülebilirlik için C dilinde yazılmıştır.
-2. **İzole, Performans Kritik Modül (`ARM64 Assembly`):** `1D-CNN` sinir ağının çalışma süresinin **%95'inden fazlasını** tüketen `INT8` matris-vektör çarpımı (`GEMV + ReLU + Q20 sabit nokta yeniden kuantalama`) çekirdeği, [`asm/qe_kernels_neon.S`](../asm/qe_kernels_neon.S) dosyasında elle optimize edilmiş **ARM64 NEON** (`ARMv8.0`) ve donanıma özgü **ARMv8.2-A `SDOT`** (*Signed Dot-Product*) Assembly buyruklarıyla kodlanmıştır.
+2. **İzole, Performans Kritik Modül (`ARM64 Assembly`):** `GCC -O2 C` profillemesi sonucunda `1D-CNN` sinir ağının çalışma süresinin **%96.4'ünü** (`861.69 us` toplam sürenin `830.39 us`'sini) tükettiği ölçülen `INT8` matris-vektör çarpımı (`GEMV + ReLU + Q20 sabit nokta yeniden kuantalama`) çekirdeği, [`asm/qe_kernels_neon.S`](../asm/qe_kernels_neon.S) dosyasında elle optimize edilmiş **ARM64 NEON** (`ARMv8.0`) ve donanıma özgü **ARMv8.2-A `SDOT`** (*Signed Dot-Product*) Assembly buyruklarıyla kodlanmıştır.
 3. **Neden `AArch64` ISA ve QEMU?** Geliştirme ortamı `x86_64` Windows olduğu için hedef mimari olarak modern gömülü sistemlerde (Cortex-A55/A76, Raspberry Pi, edge AI kartları) yaygın olan **ARM64 (`AArch64`)** seçilmiştir. Proje `aarch64-linux-gnu-gcc` ile gerçek anlamda **çapraz derlenip (cross-compilation)** `qemu-aarch64` emülatörü üzerinde çalıştırılarak test edilmiştir.
 
 ### 1.1. Dönem Projesi Ödev Gereksinimleri Karşılama Tablosu
@@ -290,16 +291,28 @@ Kandilli (KOERI) ve USGS kataloglarından 2019–2024 arası **50 adet M≥4.4 T
 |---|---|
 | ![KHMN](img/stalta_khmn.png) | ![KRTS](img/stalta_krts.png) |
 
-### 6.4. Performans Karşılaştırması (`qemu-aarch64 -cpu max build/bench_kernels`)
+### 6.4. Darboğaz Profilleme ve Performans Karşılaştırması (`qemu-aarch64 -cpu max build/bench_kernels`)
+
+Ödevde belirtilen *"yüksek seviyeli kodu analiz edip optimize edilmesi gereken darboğazı bulma"* adımı için, ilk olarak `GCC -O2 C` sürümü üzerinde `N=1500` tekrarlı katman bazlı süre profillemesi yapılmıştır:
+
+| Aşama / Çekirdek (`GCC -O2 C`) | Süre (`us / çıkarım`) | Pay (%) |
+|---|---:|---:|
+| `Conv1 GEMV+ReLU+Q20` (`128 × 16×32`) | `141.18 us` | `%16.4` |
+| `Conv2 GEMV+ReLU+Q20` (`64 × 32×80`) | `344.71 us` | `%40.0` |
+| `Conv3 GEMV+ReLU+Q20` (`32 × 32×160`) | `344.50 us` | `%40.0` |
+| **Toplam `GEMV+ReLU+Q20` Çekirdeği (Assembly Hedefi)** | **`830.39 us`** | **`%96.4`** |
+| Diğer (Padding / Memcpy / MaxPool / GAP / Dense) | `31.31 us` | `%3.6` |
+
+Toplam sürenin **%96.4'ünün** tek bir çekirdekte yoğunlaştığı ölçüldükten sonra 4 farklı yürütme arka ucu karşılaştırılmıştır:
 
 | Backend | Tam CNN (`393,280` MAC, N=1500) | Throughput | Conv3 Çekirdeği (`32×160`, N=80000) | Hızlanma | Bit-Exact |
 |---|---:|---:|---:|---:|:---:|
-| **Scalar C** (`-O2 -fno-tree-vectorize`) | `932.8 us` | `843.2 MOPS` | `11.41 us/call` | `1.00x` | ✅ |
-| **GCC `-O2` C** (otomatik vektörleştirme) | `934.8 us` | `841.4 MOPS` | `11.65 us/call` | `1.00x` *(0.98x çekirdek)* | ✅ |
-| **ARMv8.0 NEON ASM** (`smull+sadalp`) | `659.2 us` | `1193.3 MOPS` | `8.10 us/call` | **`1.42x`** (`1.41x` çekirdek) | ✅ |
-| **ARMv8.2 `SDOT` ASM** (4-kanal tiled) | **`318.9 us`** | **`2466.1 MOPS`** | **`3.58 us/call`** | **`2.92x`** (**`3.19x` çekirdek**) | ✅ |
+| **Scalar C** (`-O2 -fno-tree-vectorize`) | `864.1 us` | `910.3 MOPS` | `10.91 us/call` | `1.00x` | ✅ |
+| **GCC `-O2` C** (otomatik vektörleştirme) | `861.7 us` | `912.8 MOPS` | `10.80 us/call` | `1.00x` *(1.01x çekirdek)* | ✅ |
+| **ARMv8.0 NEON ASM** (`smull+sadalp`) | `607.8 us` | `1294.0 MOPS` | `7.68 us/call` | **`1.42x`** (`1.42x` çekirdek) | ✅ |
+| **ARMv8.2 `SDOT` ASM** (4-kanal tiled) | **`305.0 us`** | **`2579.3 MOPS`** | **`3.42 us/call`** | **`2.83x`** (**`3.19x` çekirdek**) | ✅ |
 
-> **Analiz:** GCC `-O2` otomatik vektörleştiricisi, iç çarpım sonrası `int64_t` Q20 yuvarlama yapısını vektörleştiremediği için skaler C ile aynı performansta (`934.8 us`) kalmıştır. Buna karşın elle yazılmış `SDOT` Assembly çekirdeği, tam ağda **`2.93×`**, izole `Conv3` çekirdeğinde **`3.25×`** hızlanma sağlamıştır. *(Not: Ölçümler QEMU TCG yazılım emülasyonu altında alınmıştır ve buyruk sayısı azalmasını yansıtır; gerçek ARMv8.2 donanımında paralel SIMD boru hatları sayesinde hızlanma daha da belirgin olacaktır.)*
+> **Analiz:** GCC `-O2` otomatik vektörleştiricisi, iç çarpım sonrası `int64_t` Q20 yuvarlama yapısını vektörleştiremediği için skaler C ile neredeyse aynı performansta (`861.7 us`) kalmıştır. Buna karşın elle yazılmış `SDOT` Assembly çekirdeği, tam ağda **`2.83×`**, izole `Conv3` çekirdeğinde **`3.16×`** (skaler C'ye göre **`3.19×`**) hızlanma sağlamıştır. *(Not: Ölçümler QEMU TCG yazılım emülasyonu altında alınmıştır ve buyruk sayısı azalmasını yansıtır; gerçek ARMv8.2 donanımında paralel SIMD boru hatları sayesinde hızlanma daha da belirgin olacaktır.)*
 
 ![Benchmark Hız Karşılaştırması](img/benchmark_speedup.png)
 
